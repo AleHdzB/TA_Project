@@ -1,5 +1,9 @@
 # W11D3 — Payment gateway
 
+`main` holds the unmodified starter supplied by the instructor (also marked
+by the `baseline` tag). All RB-01 work lives on `feature/rb01-expiration`.
+To see the change against the untouched starting point, run `git diff baseline`.
+
 ## Recreate the activity
 
 ### 1. Clone the repository
@@ -7,7 +11,7 @@
 ```sh
 git clone https://github.com/AleHdzB/TA_Project.git
 cd TA_Project
-git checkout main
+git checkout feature/rb01-expiration
 ```
 
 ### 2. Configure and build
