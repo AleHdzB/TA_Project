@@ -1,75 +1,67 @@
-# W11D3 — Payment gateway starter project
+# W11D3 — Payment gateway
 
-This is the existing gateway baseline for the capstone, with the RB-01 card
-expiration change implemented on `main`. The untouched starting point is kept
-in the `baseline` tag. All acceptance tests are instructor-only; the unit and
-end-to-end checks in this repository are the ones written for this assignment.
+## Recreate the activity
 
-## Requirements
-
-C++17, CMake, Boost headers, SQLite development headers and Python 3.
-
-## Recreate and verify this assignment
-
-### 1. Clone and inspect the Git history
+### 1. Clone the repository
 
 ```sh
 git clone https://github.com/AleHdzB/TA_Project.git
 cd TA_Project
-git log --oneline --decorate -5     # feature commit at HEAD, baseline below it
-git tag -n1 baseline                # unmodified canonical starter commit
+git checkout main
 ```
 
-### 2. Build the delivered feature and run all assignment tests
+### 2. Configure and build
+
+This machine does not have system Boost headers, so the activity used the
+staged Boost headers shown below. Remove `-DCMAKE_CXX_FLAGS=...` when Boost is
+installed system-wide.
 
 ```sh
-# On this workspace Boost headers are staged outside the repo. Skip this line
-# on a machine where Boost is installed system-wide.
-export CXXFLAGS="-I/tmp/opencode/boost-pkg/usr/include"
-
-cmake -S . -B build-test -DBUILD_TESTING=ON
+cmake -S . -B build-test -DBUILD_TESTING=ON \
+  -DCMAKE_CXX_FLAGS=-I/tmp/opencode/boost-pkg/usr/include
 cmake --build build-test -j2
+```
+
+### 3. Run the tests
+
+```sh
 ctest --test-dir build-test --output-on-failure
 ./build-test/test_rb01_expiration
 python3 tests/e2e_rb01_check.py
 ```
 
-Expected results: `100% tests passed, 0 tests failed out of 1`; the test binary
-prints `RB-01 tests: 36 checks, 0 failures`; the end-to-end script prints three
-`PASS` lines and `E2E checks complete`.
+Expected results: CTest reports `100% tests passed`; the unit test reports
+`RB-01 tests: 36 checks, 0 failures`; and the end-to-end check reports three
+`PASS` lines followed by `E2E checks complete`.
 
-### 3. Rebuild the original baseline (optional)
+#### What the tests check
 
-```sh
-git worktree add /tmp/w11d3-baseline baseline
-cmake -S /tmp/w11d3-baseline -B /tmp/w11d3-baseline/build -DBUILD_TESTING=OFF
-cmake --build /tmp/w11d3-baseline/build -j2
-```
+The unit tests call the RB-01 expiration rule directly with fixed receipt
+years, so the results do not depend on today's date. They check valid cards
+before and during the expiration month (including its last day), leap-year
+handling, and expired cards in the next month or year. They also check
+malformed or missing DE13/DE14 values return format error (`DE39=30`), while
+expired cards return `DE39=54`. Further cases verify requests without DE14,
+responses, advice and reversal messages are exempt; other request MTIs remain
+in scope regardless of processing code; and response MTIs are formed
+correctly.
 
-With `BUILD_TESTING=OFF` the original CMake file builds only `gateway`,
-`libiso8583_parser.a` and `libdatabase.a`; the instructor-only test target is
-not built.
+The end-to-end test runs the real gateway with synthetic ISO 8583 messages and
+a local test authorizer. It verifies an expired authorization request receives
+a local `0110` response with `DE39=54` and is not forwarded, then verifies an
+advice message is exempt and still forwarded.
 
-### 4. Run the gateway (optional)
+### 4. Run the gateway
+
+Initialize its local database, then start the gateway:
 
 ```sh
 python3 tools/init_database.py --db gateway.sqlite
-ISO8583_DB_PATH="$PWD/gateway.sqlite" ./build-test/gateway 127.0.0.1:8500 127.0.0.1:8501
+ISO8583_DB_PATH="$PWD/gateway.sqlite" \
+  ./build-test/gateway 127.0.0.1:8500 127.0.0.1:8501
 ```
 
-Start the classroom authorizer on the configured upstream address before
-sending traffic. The gateway uses the existing two-byte length-prefixed ISO
-8583 interface.
-
-## Original build commands
-
-```sh
-cmake -S . -B build -DBUILD_TESTING=OFF
-cmake --build build -j2
-python3 tools/init_database.py --db gateway.sqlite
-ISO8583_DB_PATH="$PWD/gateway.sqlite" ./build/gateway 127.0.0.1:8500 127.0.0.1:8501
-```
-
-Submit the completed worksheet with the repository clone URL. Keep the
-implementation and runnable unit tests in your repository. Do not change the
-database schema for Day 3.
+The gateway listens for clients on `127.0.0.1:8500` and forwards applicable
+traffic to the authorizer at `127.0.0.1:8501`. Start the classroom authorizer
+at that address before testing forwarded transactions. The end-to-end test
+checks the local RB-01 rejection without requiring an authorizer.
