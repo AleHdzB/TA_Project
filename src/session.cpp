@@ -245,6 +245,32 @@ bool valid_luhn(const std::string& pan) {
     }
     return sum%10==0;
 }
+// Week 11 Day 4: merchant plan enforcement. The transaction identifier is
+// the four-character MTI followed by the first two characters of DE3. The
+// database table is the single source of truth: the lookup runs on every
+// request (no cache), uses bound parameters (no SQL injection), and a
+// failed lookup is treated as "not permitted" rather than forwarding.
+// Advice, reversal and network management MTIs never reach this check.
+std::string permission_check(const ParsedMessage& request, Database* db) {
+    if(request.mti!="0100" && request.mti!="0200") return "";
+    if(!request.present[3] || request.fields[3].size()<2) return "30";
+    const std::string identifier=request.mti+request.fields[3].substr(0,2);
+    const std::string merchant=right_trim(request.fields[42]);
+    try {
+        auto stmt=db->prepare(
+            "SELECT 1 FROM merchant_permissions WHERE merchant_ref=:merchant "
+            "AND transaction_type=:type LIMIT 1");
+        stmt.bind(":merchant",std::string_view(merchant));
+        stmt.bind(":type",std::string_view(identifier));
+        const bool permitted=stmt.step();
+        log("permission check MTI="+request.mti+" type="+identifier+
+            " merchant="+merchant+(permitted ? " granted" : " denied"));
+        return permitted ? "" : "58";
+    } catch(const std::exception& error) {
+        log(std::string("Permission database error: ")+error.what());
+        return "96";
+    }
+}
 std::string decision(const ParsedMessage& request, Database* db) {
     for(int de : {2,4,11,13,37,42})if(!request.present[de])return "30";
     if(!digits(request.fields[4]) || request.fields[4].size()!=12)return "30";
@@ -254,14 +280,17 @@ std::string decision(const ParsedMessage& request, Database* db) {
     if(std::stoll(request.fields[4])>=1000000)return "61";
     if(!valid_luhn(request.fields[2]))return "14";
     if(!db)return "96";
+    // Merchant registration is checked before any plan permission, so an
+    // unknown merchant keeps its existing DE39 = 03 rejection.
     try {
         auto stmt=db->prepare("SELECT 1 FROM authorized_merchants WHERE merchant_ref=:merchant LIMIT 1");
         stmt.bind(":merchant",std::string_view(right_trim(request.fields[42])));
-        return stmt.step() ? "" : "03";
+        if(!stmt.step()) return "03";
     } catch(const std::exception& error) {
         log(std::string("Merchant database error: ")+error.what());
         return "96";
     }
+    return permission_check(request,db);
 }
 ParsedMessage make_decline(const ParsedMessage& request, const std::string& code) {
     ParsedMessage response{};
