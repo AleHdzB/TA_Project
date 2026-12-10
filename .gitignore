@@ -1,3 +1,7 @@
 /build/
 /build-test/
 /gateway.sqlite
+/payments.sqlite
+/payments.sqlite-*
+/*.sqlite
+/*.sqlite-*
